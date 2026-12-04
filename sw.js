@@ -5,7 +5,7 @@
 // installierte Geräte die neuen Dateien nicht. `node tools/check-sw.mjs`
 // prüft, ob alle Dateien in ASSETS stehen.
 
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = `stowmate-${VERSION}`;
 
 const ASSETS = [

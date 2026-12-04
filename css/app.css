@@ -148,7 +148,9 @@ h1, h2, h3 { line-height: 1.2; }
   text-align: center;
   text-decoration: none;
 }
-.btn:active { transform: scale(.98); }
+/* Druck-Feedback ohne transform: Die Trefferfläche darf beim Drücken nicht schrumpfen,
+   sonst geht ein Tipp am Rand verloren (Loslassen landet neben dem Knopf → kein Klick). */
+.btn:active { filter: brightness(.9); }
 .btn.primary { background: var(--primary); color: var(--on-primary); }
 .btn.primary:active { background: var(--primary-dark); }
 .btn.danger { border-color: var(--danger); color: var(--danger); }
@@ -601,7 +603,8 @@ h1, h2, h3 { line-height: 1.2; }
   -webkit-hyphens: auto;
   overflow-wrap: break-word;
 }
-.tile:active { transform: scale(.96); background: var(--surface-2); }
+.tile:active { background: var(--surface-2); }
+.tile:active > * { transform: scale(.92); } /* nur der Inhalt, die Kachel bleibt gleich groß */
 .tile .emoji { font-size: 30px; line-height: 1; }
 .tile.present { border: 3px solid var(--ok); background: var(--ok-bg); }
 .tile.present::after { content: "✓"; position: absolute; top: 3px; right: 8px; color: var(--ok); font-weight: 900; font-size: 18px; }
