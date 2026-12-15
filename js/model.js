@@ -144,6 +144,17 @@ export class TripModel {
     return spot;
   }
 
+  /** Mehrere Stauplätze auf einmal (Vorlagen): list = [{ x, y, name }], fortlaufend nummeriert. */
+  async addSpots(levelId, list) {
+    const now = Date.now();
+    let no = this.nextNo();
+    const spots = list.map(({ x, y, name }) => ({ id: uid(), tripId: this.id, levelId, no: no++, name, x, y, photo: null, createdAt: now, updatedAt: now }));
+    this.trip.nextNo = no;
+    this.spots.push(...spots);
+    await this.commit({ spots });
+    return spots;
+  }
+
   async updateSpot(spot, patch) {
     Object.assign(spot, patch, { updatedAt: Date.now() });
     await this.commit({ spots: [spot] });
