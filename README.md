@@ -151,10 +151,12 @@ Dann `http://localhost:8080/` öffnen. Das entspricht der Live-Adresse `https://
 Mit `BASE=/stowmate node tools/serve.mjs` liegt die App unter `http://localhost:8080/stowmate/`.
 So lässt sich prüfen, dass sie auch im Unterverzeichnis läuft (alle Pfade sind relativ).
 
-- **Nach jeder Änderung an App-Dateien** in `sw.js` die Zeile `const VERSION = 'v1'` erhöhen
-  (z. B. auf `'v2'`). Sonst behalten installierte Handys die alte Version. Beim nächsten Start
-  bietet die App dann „Neu laden“ an.
-- `node tools/check-sw.mjs` prüft, ob jede Datei in der Offline-Liste von `sw.js` steht.
+- **Nach jeder Änderung an App-Dateien** `node tools/bump-version.mjs` ausführen. Das setzt in
+  `sw.js` die Zeile `const VERSION = '…'` auf Datum und Uhrzeit jetzt (deutsche Zeit). Sonst behalten
+  installierte Handys die alte Version. Beim nächsten Start bietet die App dann „Neu laden“ an.
+  Dieselbe Angabe steht auf der Startseite unten als „Version vom 15.12.2026, 10:27 Uhr“.
+- `node tools/check-sw.mjs` prüft das Format von VERSION und ob jede Datei in der Offline-Liste
+  von `sw.js` steht.
 - `node tools/make-icons.mjs` erzeugt die Icons neu.
 - **Englisch ergänzen:**
   1. `js/i18n/de.js` nach `js/i18n/en.js` kopieren und übersetzen, auch die Kacheln unter `catalog`.

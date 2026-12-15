@@ -1,11 +1,13 @@
 // Service Worker: legt beim ersten Besuch alle App-Dateien in den Cache.
 // Danach läuft StowMate komplett offline (Daten liegen ohnehin in IndexedDB).
 //
-// WICHTIG bei Änderungen an der App: VERSION erhöhen – sonst bekommen
-// installierte Geräte die neuen Dateien nicht. `node tools/check-sw.mjs`
-// prüft, ob alle Dateien in ASSETS stehen.
+// WICHTIG bei Änderungen an der App: VERSION neu setzen – sonst bekommen
+// installierte Geräte die neuen Dateien nicht. VERSION ist Datum und Uhrzeit
+// der Änderung (deutsche Zeit, JJJJ-MM-TT HH:MM) und steht so auch auf der
+// Startseite. `node tools/bump-version.mjs` trägt die aktuelle Zeit ein,
+// `node tools/check-sw.mjs` prüft das Format und ob alle Dateien in ASSETS stehen.
 
-const VERSION = 'v2';
+const VERSION = '2026-12-15 10:27';
 const CACHE = `stowmate-${VERSION}`;
 
 const ASSETS = [
@@ -34,6 +36,7 @@ const ASSETS = [
   'js/transfer.js',
   'js/ui.js',
   'js/util.js',
+  'js/version.js',
   'js/views/home.js',
   'js/views/levels.js',
   'js/views/print.js',
@@ -58,6 +61,12 @@ self.addEventListener('activate', (event) => {
       .then((keys) => Promise.all(keys.filter((k) => k.startsWith('stowmate-') && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
+});
+
+// Die App fragt hier nach ihrer Versionsnummer (Anzeige auf der Startseite).
+// So steht VERSION nur an einer Stelle.
+self.addEventListener('message', (event) => {
+  if (event.data === 'version') event.ports[0]?.postMessage(VERSION);
 });
 
 self.addEventListener('fetch', (event) => {
