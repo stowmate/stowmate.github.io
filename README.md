@@ -74,7 +74,11 @@ Folgendes ließ sich am Rechner nur nachstellen, nicht echt testen:
 5. **Suchen** (unten): Treffer erscheinen beim Tippen, der Platz blinkt, die richtige Ebene wird gezeigt.
 6. **„Leer“** antippen: Die Sache landet auf der **Einkaufsliste** (Einkaufswagen unten rechts).
    Die Liste lässt sich als Text teilen.
-7. **Menü ⋮**: Ebenen verwalten, Export/Teilen, Druckansicht, Umbenennen, Löschen.
+7. **Sicherheitsausrüstung**: Feuerlöscher, Rettungswesten, Rettungsinsel usw. über die Kacheln
+   **🛟 Sicherheit** eintragen oder bei einer eigenen Sache auf **🛟** tippen. Der rote 🛟-Knopf oben
+   zeigt die Liste, ein Tipp lässt den Platz auf dem Plan blinken. Auf dem Plan haben diese Plätze
+   einen roten Ring, und die Druckansicht beginnt mit einer Seite „Sicherheitsausrüstung – wo ist was?“.
+8. **Menü ⋮**: Ebenen verwalten, Export/Teilen, Druckansicht, Umbenennen, Löschen.
 
 Weitere Gesten und Funktionen:
 
