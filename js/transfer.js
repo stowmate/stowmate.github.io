@@ -3,7 +3,7 @@
 import { h, icon, openModal, confirmDialog, toast, busy } from './ui.js';
 import { t } from './i18n/index.js';
 import * as db from './db.js';
-import { uid, clamp, fileSafe, todayISO, formatBytes } from './util.js';
+import { uid, clamp, norm, fileSafe, todayISO, formatBytes } from './util.js';
 
 const FORMAT = 'stowmate';
 const VERSION = 1;
@@ -146,7 +146,10 @@ function dataUrlToImage(s) {
 const str = (v, max = 120) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const num = (v, fallback = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 
-/** Prüft die Datei und baut saubere Datensätze. Kind-IDs werden immer neu vergeben. */
+/** IDs aus der Datei bleiben erhalten, damit sich derselbe Törn später zusammenführen lässt. */
+const keepId = (v) => (typeof v === 'string' && /^[\w-]{1,64}$/.test(v) ? v : uid());
+
+/** Prüft die Datei und baut saubere Datensätze. */
 function parse(data) {
   if (!data || data.format !== FORMAT || typeof data.version !== 'number') throw new ImportError(t('transfer.invalid'));
   if (data.version > VERSION) throw new ImportError(t('transfer.newer'));
@@ -166,7 +169,7 @@ function parse(data) {
   for (const l of Array.isArray(data.levels) ? data.levels : []) {
     const image = dataUrlToImage(l?.image);
     if (!l || typeof l.id !== 'string' || !image || !(num(l.w) > 0) || !(num(l.h) > 0)) continue;
-    const id = uid();
+    const id = keepId(l.id);
     levelMap.set(l.id, id);
     levels.push({ id, tripId: trip.id, name: str(l.name) || '–', order: num(l.order, levels.length), image, w: l.w, h: l.h });
   }
@@ -175,7 +178,7 @@ function parse(data) {
   const spots = [];
   for (const s of Array.isArray(data.spots) ? data.spots : []) {
     if (!s || typeof s.id !== 'string' || !levelMap.has(s.levelId)) continue;
-    const id = uid();
+    const id = keepId(s.id);
     spotMap.set(s.id, id);
     spots.push({
       id,
@@ -194,7 +197,7 @@ function parse(data) {
   for (const i of Array.isArray(data.items) ? data.items : []) {
     if (!i || !spotMap.has(i.spotId) || !str(i.name)) continue;
     items.push({
-      id: uid(),
+      id: keepId(i.id),
       tripId: trip.id,
       spotId: spotMap.get(i.spotId),
       name: str(i.name, 60),
@@ -208,11 +211,90 @@ function parse(data) {
   return { trip, levels, spots, items };
 }
 
+/** Als Kopie bekommen alle Datensätze neue IDs, damit sie das Original nicht berühren. */
 function asCopy(rec) {
   const id = uid();
   rec.trip = { ...rec.trip, id, name: `${rec.trip.name} ${t('transfer.copySuffix')}` };
-  for (const list of [rec.levels, rec.spots, rec.items]) for (const r of list) r.tripId = id;
+  const newIds = new Map();
+  const fresh = (old) => {
+    if (!newIds.has(old)) newIds.set(old, uid());
+    return newIds.get(old);
+  };
+  for (const l of rec.levels) Object.assign(l, { id: fresh(l.id), tripId: id });
+  for (const s of rec.spots) Object.assign(s, { id: fresh(s.id), tripId: id, levelId: fresh(s.levelId) });
+  for (const i of rec.items) Object.assign(i, { id: fresh(i.id), tripId: id, spotId: fresh(i.spotId) });
   return rec;
+}
+
+// ------------------------------------------------------------ Zusammenführen
+
+/**
+ * Fügt dem vorhandenen Törn hinzu, was er noch nicht hat (Pläne, Stauplätze, Sachen).
+ * Vorhandenes wird nie geändert oder gelöscht. Erkannt wird ein Eintrag an seiner ID;
+ * zur Sicherheit auch an Name und Ort (ältere Importe haben neue IDs vergeben).
+ */
+async function mergeInto(tripId, rec) {
+  const [levels, spots, items] = await Promise.all(['levels', 'spots', 'items'].map((s) => db.getAllByTrip(s, tripId)));
+  const trip = await db.get('trips', tripId);
+  const key = (...parts) => parts.join('\u0000');
+  const added = { levels: [], spots: [], items: [] };
+
+  // Pläne: gleiche ID oder gleicher Name
+  const levelIds = new Map(levels.map((l) => [l.id, l.id]));
+  const levelByName = new Map(levels.map((l) => [norm(l.name), l.id]));
+  let order = levels.reduce((m, l) => Math.max(m, l.order), -1);
+  for (const l of rec.levels) {
+    const match = levelIds.get(l.id) || levelByName.get(norm(l.name));
+    if (match) {
+      levelIds.set(l.id, match);
+      continue;
+    }
+    const level = { ...l, tripId, order: ++order };
+    levelIds.set(l.id, level.id);
+    added.levels.push(level);
+  }
+
+  // Stauplätze: gleiche ID oder gleicher Plan + Nummer + Name. Neue Plätze bekommen
+  // eine freie Nummer, falls ihre schon vergeben ist.
+  const spotIds = new Map(spots.map((s) => [s.id, s.id]));
+  const spotByKey = new Map(spots.map((s) => [key(s.levelId, s.no, norm(s.name)), s.id]));
+  const usedNo = new Set(spots.map((s) => s.no));
+  let nextNo = Math.max(trip?.nextNo || 1, ...spots.map((s) => s.no + 1));
+  for (const s of rec.spots) {
+    const levelId = levelIds.get(s.levelId);
+    if (!levelId) continue;
+    const match = spotIds.get(s.id) || spotByKey.get(key(levelId, s.no, norm(s.name)));
+    if (match) {
+      spotIds.set(s.id, match);
+      continue;
+    }
+    const no = usedNo.has(s.no) ? nextNo : s.no;
+    usedNo.add(no);
+    nextNo = Math.max(nextNo, no + 1);
+    const spot = { ...s, tripId, levelId, no };
+    spotIds.set(s.id, spot.id);
+    added.spots.push(spot);
+  }
+
+  // Sachen: gleiche ID oder gleicher Platz + Name + Zeitpunkt
+  const itemIds = new Set(items.map((i) => i.id));
+  const itemKeys = new Set(items.map((i) => key(i.spotId, norm(i.name), i.createdAt)));
+  for (const i of rec.items) {
+    const spotId = spotIds.get(i.spotId);
+    if (!spotId) continue;
+    const k = key(spotId, norm(i.name), i.createdAt);
+    if (itemIds.has(i.id) || itemKeys.has(k)) continue;
+    itemIds.add(i.id);
+    itemKeys.add(k);
+    added.items.push({ ...i, tripId, spotId });
+  }
+
+  const changed = added.levels.length + added.spots.length + added.items.length > 0;
+  if (changed) {
+    const updated = { ...trip, nextNo, updatedAt: Date.now() };
+    await db.write({ put: { trips: [updated], ...added } });
+  }
+  return { levels: added.levels.length, spots: added.spots.length, items: added.items.length };
 }
 
 /** Liest eine Datei ein; fragt vor dem Überschreiben. → ID des Törns oder null */
@@ -234,11 +316,28 @@ export async function importFile(file) {
       title: t('transfer.existsTitle'),
       message: t('transfer.existsText', { name: existing.name }),
       buttons: [
-        { id: 'overwrite', label: t('transfer.overwrite'), kind: 'danger solid' },
+        { id: 'merge', label: t('transfer.merge'), kind: 'primary' },
+        { id: 'overwrite', label: t('transfer.overwrite'), kind: 'danger' },
         { id: 'copy', label: t('transfer.asCopy') },
         { id: 'cancel', label: t('common.cancel') },
       ],
     });
+    if (choice === 'merge') {
+      let n;
+      try {
+        n = await busy(t('transfer.merging'), () => mergeInto(existing.id, rec));
+      } catch (e) {
+        console.error(e);
+        toast(t('common.error'));
+        return null;
+      }
+      const msg =
+        n.levels + n.spots + n.items === 0
+          ? t('transfer.mergedNothing')
+          : t('transfer.merged', { items: n.items, spots: n.spots, levels: n.levels });
+      toast(msg, { duration: 5000 });
+      return existing.id;
+    }
     if (choice === 'overwrite') replaceId = existing.id;
     else if (choice === 'copy') rec = asCopy(rec);
     else return null;
