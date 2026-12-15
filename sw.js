@@ -7,7 +7,7 @@
 // Startseite. `node tools/bump-version.mjs` trägt die aktuelle Zeit ein,
 // `node tools/check-sw.mjs` prüft das Format und ob alle Dateien in ASSETS stehen.
 
-const VERSION = '2026-12-15 11:22';
+const VERSION = '2026-12-15 12:24';
 const CACHE = `stowmate-${VERSION}`;
 
 const ASSETS = [
@@ -30,6 +30,8 @@ const ASSETS = [
   'js/levelactions.js',
   'js/model.js',
   'js/planview.js',
+  'js/qr.js',
+  'js/qrtransfer.js',
   'js/router.js',
   'js/samples.js',
   'js/search.js',

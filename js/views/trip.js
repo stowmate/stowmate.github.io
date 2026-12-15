@@ -10,6 +10,7 @@ import { navigate, goBack } from '../router.js';
 import { debounce } from '../util.js';
 import { emojiFor } from '../catalog.js';
 import { openExport } from '../transfer.js';
+import { openQrSend, openQrReceive } from '../qrtransfer.js';
 
 const LAST_TRIP = 'stowmate.lastTrip';
 const LABELS = 'stowmate.labels';
@@ -434,6 +435,8 @@ export async function tripView({ id }) {
         entry('layers', t('trip.menu.levels'), () => navigate(`#/t/${id}/levels`)),
         entry('cart', t('trip.menu.shop'), () => navigate(`#/t/${id}/shop`)),
         entry('share', t('trip.menu.export'), () => openExport(model)),
+        entry('qr', t('trip.menu.qrSend'), () => openQrSend(model)),
+        entry('camera', t('trip.menu.qrReceive'), () => openQrReceive()),
         entry('print', t('trip.menu.print'), () => navigate(`#/t/${id}/print`)),
         entry('edit', t('trip.menu.rename'), renameTrip),
         entry('trash', t('trip.menu.delete'), removeTrip, 'danger'),
