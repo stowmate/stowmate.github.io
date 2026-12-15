@@ -7,7 +7,7 @@ import { openSpotSheet } from './spotsheet.js';
 import { searchTrip } from '../search.js';
 import { levelAddButtons } from '../levelactions.js';
 import { navigate, goBack } from '../router.js';
-import { debounce } from '../util.js';
+import { debounce, norm } from '../util.js';
 import { emojiFor, isSafety, safetyRank } from '../catalog.js';
 import { openExport } from '../transfer.js';
 import { openQrSend, openQrReceive } from '../qrtransfer.js';
@@ -34,7 +34,7 @@ export async function tripView({ id }) {
     showResults: false,
     picked: null,
     moving: null,
-    safety: false, // Sicherheitsausrüstung blinkt auf dem Plan
+    safety: null, // Name (normalisiert) der Sicherheitssache, deren Plätze gerade blinken
     labels: localStorage.getItem(LABELS) !== 'off',
   };
 
@@ -121,10 +121,11 @@ export async function tripView({ id }) {
 
   const hint = h('div', { class: 'plan-hint', hidden: true }, t('plan.tapHint'));
   const moveBar = h('div', { class: 'move-bar', hidden: true });
+  const safetyText = h('span');
   const safetyBar = h(
     'div',
     { class: 'move-bar safety-bar', hidden: true },
-    h('span', null, t('safety.showing')),
+    safetyText,
     h('button', { type: 'button', class: 'btn small', onclick: () => endSafety() }, t('safety.done')),
   );
   const ctrl = (labelKey, ic, fn, extra = {}) =>
@@ -184,6 +185,7 @@ export async function tripView({ id }) {
     tabs.hidden = false;
     const counts = new Map();
     if (state.query) for (const r of state.results) counts.set(r.spot.levelId, (counts.get(r.spot.levelId) || 0) + 1);
+    else if (state.safety) for (const sp of safetyGroupSpots(state.safety)) counts.set(sp.levelId, (counts.get(sp.levelId) || 0) + 1);
     tabs.replaceChildren(
       ...model.levels.map((l) =>
         h(
@@ -324,7 +326,7 @@ export async function tripView({ id }) {
 
   function applyHits(ensureVisible) {
     if (!state.query && state.safety) {
-      const ids = safetySpotIds();
+      const ids = new Set(safetyGroupSpots(state.safety).map((sp) => sp.id));
       plan.setHits(ids, ids.has(state.picked) ? state.picked : null);
       return;
     }
@@ -434,10 +436,25 @@ export async function tripView({ id }) {
 
   // ------------------------------------------------------------ Sicherheitsausrüstung
 
-  function safetyItems() {
-    return model.items
-      .filter((i) => isSafety(i) && model.spot(i.spotId))
-      .sort((a, b) => safetyRank(a) - safetyRank(b) || a.name.localeCompare(b.name, 'de') || model.spot(a.spotId).no - model.spot(b.spotId).no);
+  /** Sicherheitssachen gleichen Namens zusammengefasst: [{ key, name, items }] in Kachel-Reihenfolge. */
+  function safetyGroups() {
+    const groups = new Map();
+    for (const i of model.items) {
+      if (!isSafety(i) || !model.spot(i.spotId)) continue;
+      const key = norm(i.name);
+      if (!groups.has(key)) groups.set(key, { key, name: i.name, items: [] });
+      groups.get(key).items.push(i);
+    }
+    const no = (i) => model.spot(i.spotId).no;
+    return [...groups.values()]
+      .map((g) => ({ ...g, items: g.items.sort((a, b) => no(a) - no(b)) }))
+      .sort((a, b) => safetyRank(a) - safetyRank(b) || a.name.localeCompare(b.name, 'de'));
+  }
+
+  /** Plätze, an denen die Sicherheitssache „key“ liegt (nach Nummer). */
+  function safetyGroupSpots(key) {
+    const g = safetyGroups().find((x) => x.key === key);
+    return g ? [...new Set(g.items.map((i) => model.spot(i.spotId)))] : [];
   }
 
   function safetySpotIds() {
@@ -445,35 +462,44 @@ export async function tripView({ id }) {
   }
 
   function openSafety() {
-    const items = safetyItems();
-    const row = (item) => {
-      const spot = model.spot(item.spotId);
-      const level = model.level(spot.levelId);
+    const groups = safetyGroups();
+    const row = (g) => {
+      const spots = g.items.map((i) => model.spot(i.spotId));
+      const allEmpty = g.items.every((i) => i.empty);
+      let sub;
+      if (spots.length === 1) {
+        const level = model.level(spots[0].levelId);
+        sub = t('safety.at', { no: spots[0].no, spot: spots[0].name, level: level?.name ?? '' });
+      } else {
+        sub = t('safety.atMany', { nos: spots.map((sp) => sp.no).join(', '), n: spots.length });
+      }
+      const emptyNos = g.items.filter((i) => i.empty).map((i) => model.spot(i.spotId).no);
+      if (emptyNos.length && !allEmpty) sub += ` · ${t('safety.emptyAt', { nos: emptyNos.join(', ') })}`;
       return h(
         'button',
         {
           type: 'button',
-          class: `result safety-row${item.empty ? ' is-empty' : ''}`,
+          class: `result safety-row${allEmpty ? ' is-empty' : ''}`,
           onclick: async () => {
             await m.close();
-            showSafety(spot);
+            showSafety(g.key);
           },
         },
-        h('span', { class: 'dot' }, String(spot.no)),
+        h('span', { class: 'dots' }, spots.slice(0, 3).map((sp) => h('span', { class: 'dot' }, String(sp.no))), spots.length > 3 ? h('span', { class: 'dot more' }, `+${spots.length - 3}`) : null),
         h(
           'span',
           { class: 'r-text' },
-          h('span', { class: 'r-name' }, `${emojiFor(item)} ${item.name}`),
-          h('span', { class: 'r-sub' }, t('safety.at', { no: spot.no, spot: spot.name, level: level?.name ?? '' })),
+          h('span', { class: 'r-name' }, `${emojiFor(g.items[0])} ${g.name}`),
+          h('span', { class: 'r-sub' }, sub),
         ),
-        item.empty ? h('span', { class: 'tag-missing' }, t('safety.missing')) : null,
+        allEmpty ? h('span', { class: 'tag-missing' }, t('safety.missing')) : null,
       );
     };
     const m = openModal({
       title: `🛟 ${t('safety.title')}`,
       className: 'safety-panel',
-      content: items.length
-        ? [h('p', { class: 'muted' }, t('safety.hint')), h('div', { class: 'safety-list' }, items.map(row))]
+      content: groups.length
+        ? [h('p', { class: 'muted' }, t('safety.hint')), h('div', { class: 'safety-list' }, groups.map(row))]
         : h(
             'div',
             { class: 'empty-state' },
@@ -484,25 +510,37 @@ export async function tripView({ id }) {
     });
   }
 
-  function showSafety(spot) {
+  function showSafety(key) {
+    const spots = safetyGroupSpots(key);
+    if (!spots.length) return;
     if (state.query) {
       input.value = '';
       runSearch();
     }
     hideResults();
-    state.safety = true;
-    state.picked = spot.id;
+    state.safety = key;
+    const g = safetyGroups().find((x) => x.key === key);
+    safetyText.textContent = spots.length === 1 ? t('safety.showing', { name: g.name }) : t('safety.showingMany', { name: g.name, n: spots.length });
     safetyBar.hidden = false;
-    if (spot.levelId !== state.levelId) selectLevel(spot.levelId);
+    // Ebene mit den meisten Plätzen zeigen (bei Gleichstand die aktuelle)
+    const onLevel = (lid) => spots.filter((sp) => sp.levelId === lid).length;
+    const best = model.levels.reduce((a, l) => (onLevel(l.id) > onLevel(a.id) ? l : a), model.level(state.levelId) || model.levels[0]);
+    const here = spots.filter((sp) => sp.levelId === best.id);
+    state.picked = here.length === 1 ? here[0].id : null;
+    if (best.id !== state.levelId) selectLevel(best.id);
+    renderTabs();
     applyHits(false);
-    requestAnimationFrame(() => plan.focusSpot(spot.id));
+    requestAnimationFrame(() => (here.length === 1 ? plan.focusSpot(here[0].id) : plan.fit(true)));
   }
 
   function endSafety({ quiet = false } = {}) {
-    state.safety = false;
+    state.safety = null;
     state.picked = null;
     safetyBar.hidden = true;
-    if (!quiet) applyHits(false);
+    if (!quiet) {
+      renderTabs();
+      applyHits(false);
+    }
   }
 
   // ------------------------------------------------------------ Menü

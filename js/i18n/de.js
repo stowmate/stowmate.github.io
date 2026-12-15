@@ -157,7 +157,10 @@ export default {
     noneHint:
       'Öffne einen Stauplatz, wähle unten bei „Dazulegen“ die Kacheln unter 🛟 Sicherheit – oder tippe bei einer eigenen Sache auf 🛟.',
     missing: 'fehlt',
-    showing: '🛟 Sicherheitsausrüstung blinkt',
+    showing: '🛟 {name} blinkt',
+    showingMany: '🛟 {name}: {n} Plätze blinken',
+    atMany: 'An {n} Plätzen: Nr. {nos}',
+    emptyAt: 'Nr. {nos} leer',
     done: 'Fertig',
     at: 'Nr. {no} · {spot} · {level}',
   },
