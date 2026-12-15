@@ -184,7 +184,7 @@ export default {
       'Den Törn „{name}“ gibt es auf diesem Gerät schon. „Zusammenführen“ fügt nur hinzu, was hier noch fehlt. „Überschreiben“ ersetzt alle Pläne, Stauplätze und Sachen.',
     merge: 'Zusammenführen',
     merging: 'Einträge werden zusammengeführt …',
-    merged: 'Zusammengeführt. Neu: Sachen {items}, Stauplätze {spots}, Pläne {levels}.',
+    merged: 'Zusammengeführt. Neu: Sachen {items}, Stauplätze {spots}, Pläne {levels}, Fotos {photos}.',
     mergedNothing: 'Nichts Neues – alle Einträge waren schon da.',
     overwrite: 'Überschreiben',
     asCopy: 'Als Kopie behalten',

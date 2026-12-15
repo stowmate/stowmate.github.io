@@ -261,6 +261,9 @@ export async function mergeInto(tripId, rec, { addLevels = true } = {}) {
   const spotIds = new Map(spots.map((s) => [s.id, s.id]));
   const spotByKey = new Map(spots.map((s) => [key(s.levelId, s.no, norm(s.name)), s.id]));
   const usedNo = new Set(spots.map((s) => s.no));
+  const spotById = new Map(spots.map((s) => [s.id, s]));
+  const updated = [];
+  let photos = 0;
   let nextNo = Math.max(trip?.nextNo || 1, ...spots.map((s) => s.no + 1));
   for (const s of rec.spots) {
     const levelId = levelIds.get(s.levelId);
@@ -271,6 +274,12 @@ export async function mergeInto(tripId, rec, { addLevels = true } = {}) {
     const match = spotIds.get(s.id) || spotByKey.get(key(levelId, s.no, norm(s.name)));
     if (match) {
       spotIds.set(s.id, match);
+      // Foto, das auf dem anderen Handy nachträglich dazukam, übernehmen
+      const own = spotById.get(match);
+      if (own && !own.photo && s.photo) {
+        updated.push({ ...own, photo: s.photo });
+        photos++;
+      }
       continue;
     }
     const no = usedNo.has(s.no) ? nextNo : s.no;
@@ -297,12 +306,12 @@ export async function mergeInto(tripId, rec, { addLevels = true } = {}) {
     added.items.push({ ...i, tripId, spotId });
   }
 
-  const changed = added.levels.length + added.spots.length + added.items.length > 0;
+  const changed = added.levels.length + added.spots.length + added.items.length + updated.length > 0;
   if (changed) {
-    const updated = { ...trip, nextNo, updatedAt: Date.now() };
-    await db.write({ put: { trips: [updated], ...added } });
+    const tripRec = { ...trip, nextNo, updatedAt: Date.now() };
+    await db.write({ put: { trips: [tripRec], ...added, spots: [...added.spots, ...updated] } });
   }
-  return { levels: added.levels.length, spots: added.spots.length, items: added.items.length, skipped };
+  return { levels: added.levels.length, spots: added.spots.length, items: added.items.length, photos, skipped };
 }
 
 /** Liest eine Datei ein; fragt vor dem Überschreiben. → ID des Törns oder null */
@@ -340,9 +349,9 @@ export async function importFile(file) {
         return null;
       }
       const msg =
-        n.levels + n.spots + n.items === 0
+        n.levels + n.spots + n.items + n.photos === 0
           ? t('transfer.mergedNothing')
-          : t('transfer.merged', { items: n.items, spots: n.spots, levels: n.levels });
+          : t('transfer.merged', { items: n.items, spots: n.spots, levels: n.levels, photos: n.photos });
       toast(msg, { duration: 5000 });
       return existing.id;
     }
