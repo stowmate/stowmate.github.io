@@ -18,9 +18,13 @@ const walk = (dir) => {
 };
 ['css', 'js', 'icons'].forEach(walk);
 
+const version = sw.match(/const VERSION = '([^']*)';/)?.[1];
+const badVersion = !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(version ?? '');
+if (badVersion) console.log(`VERSION in sw.js hat nicht das Format JJJJ-MM-TT HH:MM: ${version}\n  (node tools/bump-version.mjs setzt sie)`);
+
 const missing = files.filter((f) => !listed.has(f));
 const extra = [...listed].filter((f) => f !== './' && !files.includes(f));
 if (missing.length) console.log('Fehlt in sw.js ASSETS:\n  ' + missing.join('\n  '));
 if (extra.length) console.log('In ASSETS, aber Datei fehlt:\n  ' + extra.join('\n  '));
-if (!missing.length && !extra.length) console.log(`OK – alle ${files.length} Dateien stehen im Offline-Cache.`);
-process.exitCode = missing.length || extra.length ? 1 : 0;
+if (!missing.length && !extra.length && !badVersion) console.log(`OK – Version ${version}, alle ${files.length} Dateien stehen im Offline-Cache.`);
+process.exitCode = missing.length || extra.length || badVersion ? 1 : 0;

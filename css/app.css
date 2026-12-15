@@ -244,6 +244,7 @@ h1, h2, h3 { line-height: 1.2; }
 .trip-name { font-size: 22px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trip-meta { font-size: 15px; color: var(--muted); }
 .privacy { margin-top: 24px; text-align: center; }
+.app-version { margin-top: 4px; text-align: center; font-size: 13px; }
 
 .empty-state { text-align: center; padding: 24px 8px; }
 .empty-state h2 { margin: 8px 0; }

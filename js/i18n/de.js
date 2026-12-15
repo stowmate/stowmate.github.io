@@ -38,6 +38,7 @@ export default {
       [n(levels, 'Ebene', 'Ebenen'), n(spots, 'Stauplatz', 'Stauplätze'), n(items, 'Sache', 'Sachen')].join(' · '),
     changed: 'Geändert am {date}',
     privacy: 'Alle Daten bleiben auf diesem Gerät. Kein Konto, kein Tracking.',
+    version: 'Version vom {version}',
   },
 
   trip: {
