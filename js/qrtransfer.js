@@ -3,11 +3,11 @@
 // Übertragen werden Pläne (nur Name), Stauplätze und Sachen – keine Bilder.
 //
 // Ein Code: "SM" + Z|P (gepackt/ungepackt) + Sitzung (4) + Nr. (2) + Anzahl (2) + Daten (Base45)
-import { h, icon, openModal, toast, busy } from './ui.js';
+import { h, openModal, toast, busy } from './ui.js';
 import { t } from './i18n/index.js';
 import * as db from './db.js';
 import { encodeQR, drawQR, scanImage } from './qr.js';
-import { mergeInto } from './transfer.js';
+import { mergeWithDialog, mergeMessage, parseDeleted } from './transfer.js';
 import { uid, clamp } from './util.js';
 import { navigate, refresh } from './router.js';
 
@@ -68,9 +68,21 @@ function compact(model) {
     v: 1,
     t: model.trip.id,
     n: model.trip.name,
-    l: model.levels.map((l) => [l.id, l.name]),
-    s: spots.map((s) => [levelIdx.get(s.levelId), s.id, s.no, s.name, Math.round(s.x * 1000), Math.round(s.y * 1000), s.createdAt]),
-    i: model.items.filter((i) => spotIdx.has(i.spotId)).map((i) => [spotIdx.get(i.spotId), i.name, i.cat || 0, i.empty ? 1 : 0, i.createdAt]),
+    l: model.levels.map((l) => [l.id, l.name, l.updatedAt || 0]),
+    s: spots.map((s) => [
+      levelIdx.get(s.levelId),
+      s.id,
+      s.no,
+      s.name,
+      Math.round(s.x * 1000),
+      Math.round(s.y * 1000),
+      s.createdAt,
+      s.updatedAt || 0,
+    ]),
+    i: model.items
+      .filter((i) => spotIdx.has(i.spotId))
+      .map((i) => [spotIdx.get(i.spotId), i.name, i.cat || 0, i.empty ? 1 : 0, i.createdAt, i.updatedAt || 0]),
+    d: (model.trip.deleted || []).map((d) => [d.k, d.id, d.n, d.c, d.at]),
   };
 }
 
@@ -113,7 +125,7 @@ export async function unpack(parts) {
   if (!d || d.v !== 1 || typeof d.t !== 'string') throw new Error(t('qr.invalid'));
   const str = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
   const num = (v, f = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : f);
-  const levels = (Array.isArray(d.l) ? d.l : []).map((l) => ({ id: str(l?.[0], 64), name: str(l?.[1], 120) || '–' }));
+  const levels = (Array.isArray(d.l) ? d.l : []).map((l) => ({ id: str(l?.[0], 64), name: str(l?.[1], 120) || '–', updatedAt: num(l?.[2], 0) }));
   const spots = [];
   for (const s of Array.isArray(d.s) ? d.s : []) {
     const level = levels[s?.[0]];
@@ -127,6 +139,7 @@ export async function unpack(parts) {
       y: clamp(num(s[5], 500) / 1000, 0, 1),
       photo: null,
       createdAt: num(s[6], Date.now()),
+      updatedAt: num(s[7], 0),
     });
   }
   const spotIds = Array.isArray(d.s) ? d.s.map((s) => str(s?.[1], 64)) : [];
@@ -141,9 +154,11 @@ export async function unpack(parts) {
       cat: typeof i[2] === 'string' ? i[2].slice(0, 40) : null,
       empty: i[3] === 1,
       createdAt: num(i[4], Date.now()),
+      updatedAt: num(i[5], 0),
     });
   }
-  return { tripId: d.t, tripName: str(d.n, 120), rec: { levels, spots, items } };
+  const deleted = parseDeleted((Array.isArray(d.d) ? d.d : []).map((x) => ({ k: x?.[0], id: x?.[1], n: x?.[2], c: x?.[3], at: x?.[4] })));
+  return { tripId: d.t, tripName: str(d.n, 120), rec: { levels, spots, items, deleted } };
 }
 
 // ------------------------------------------------------------ Senden
@@ -319,16 +334,9 @@ async function receiveParts(parts) {
     toast(t('qr.unknownTrip', { name: data.tripName }), { duration: 7000 });
     return;
   }
-  let n;
-  try {
-    n = await busy(t('transfer.merging'), () => mergeInto(existing.id, data.rec, { addLevels: false }));
-  } catch (e) {
-    console.error(e);
-    toast(t('common.error'));
-    return;
-  }
-  let msg =
-    n.spots + n.items === 0 ? t('transfer.mergedNothing') : t('qr.merged', { items: n.items, spots: n.spots });
+  const n = await mergeWithDialog(existing.id, data.rec, { addLevels: false, photos: false });
+  if (!n) return;
+  let msg = mergeMessage(n);
   if (n.skipped) msg += ` ${t('qr.skipped', { n: n.skipped })}`;
   toast(msg, { duration: 6000 });
   const target = `#/t/${existing.id}`;
