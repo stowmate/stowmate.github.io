@@ -3,7 +3,7 @@
 Beim Einräumen des Proviants notieren, was wo verstaut ist, und es später sofort wiederfinden.
 Web-App fürs Handy, funktioniert nach dem ersten Laden komplett offline. Kein Server, kein Konto, kein Tracking.
 
-**Live:** https://zt77zt.github.io/stowmate/
+**Live:** https://stowmate.github.io/
 
 ---
 
@@ -27,6 +27,10 @@ nicht, gebraucht werden sie aber nicht.
 3. Unter **Settings → Pages** bei „Source“ **Deploy from a branch** wählen, Branch `main` und
    Ordner `/ (root)` einstellen, dann **Save**.
 4. Nach 1–2 Minuten ist die App erreichbar unter `https://<dein-name>.github.io/stowmate/`.
+
+So läuft auch die offizielle Adresse: Das Repository `stowmate.github.io` gehört der kostenlosen
+GitHub-Organisation `stowmate`. Ein Repository mit genau diesem Namen veröffentlicht GitHub direkt unter
+`https://stowmate.github.io/`, ohne Unterverzeichnis. Eine eigene Domain (`CNAME`) ist nicht eingetragen.
 
 ### Weg B: Cloudflare Pages (Direct Upload, ohne Git)
 
@@ -143,7 +147,9 @@ Für lokale Tests braucht es nur Node.js, keine Pakete:
 node tools/serve.mjs
 ```
 
-Dann `http://localhost:8080/stowmate/` öffnen. Die App liegt dort absichtlich im Unterverzeichnis.
+Dann `http://localhost:8080/` öffnen. Das entspricht der Live-Adresse `https://stowmate.github.io/`.
+Mit `BASE=/stowmate node tools/serve.mjs` liegt die App unter `http://localhost:8080/stowmate/`.
+So lässt sich prüfen, dass sie auch im Unterverzeichnis läuft (alle Pfade sind relativ).
 
 - **Nach jeder Änderung an App-Dateien** in `sw.js` die Zeile `const VERSION = 'v1'` erhöhen
   (z. B. auf `'v2'`). Sonst behalten installierte Handys die alte Version. Beim nächsten Start
