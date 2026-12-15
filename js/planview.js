@@ -10,9 +10,10 @@ const LONG_PRESS_MS = 450;
 const PAN_MARGIN = 80; // so viel vom Plan bleibt mindestens sichtbar
 
 export class PlanView {
-  constructor({ onTapEmpty, onTapSpot, onDragSpot, spotLabel }) {
+  constructor({ onTapEmpty, onTapSpot, onDragSpot, spotLabel, spotClass }) {
     this.cb = { onTapEmpty, onTapSpot, onDragSpot };
     this.spotLabel = spotLabel || ((s) => `${s.no} ${s.name}`);
+    this.spotClass = spotClass || (() => '');
 
     this.img = h('img', { class: 'plan-img', alt: '', draggable: 'false' });
     this.layer = h('div', { class: 'plan-markers' });
@@ -79,7 +80,7 @@ export class PlanView {
     this.spots = new Map(spots.map((s) => [s.id, s]));
     this.markers = new Map();
     const els = spots.map((s) => {
-      const m = this.makeMarker(s);
+      const m = this.makeMarker(s, this.spotClass(s));
       this.markers.set(s.id, m);
       return m;
     });
@@ -103,6 +104,7 @@ export class PlanView {
         'div',
         { class: 'marker-inner' },
         h('div', { class: 'marker-dot' }, String(s.no)),
+        extra.includes('safety') ? h('div', { class: 'marker-badge', 'aria-hidden': 'true' }, '🛟') : null,
         s.name ? h('div', { class: 'marker-label' }, s.name) : null,
       ),
     );

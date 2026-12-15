@@ -2,7 +2,7 @@
 // hinzufügen (mehrere nacheinander, das Sheet bleibt offen), Foto, umbenennen, löschen.
 import { h, icon, openModal, confirmDialog, promptDialog, toast, pickFile, busy, imageUrl } from '../ui.js';
 import { t } from '../i18n/index.js';
-import { categories, lookupItem, emojiFor, catalogNames } from '../catalog.js';
+import { categories, lookupItem, emojiFor, catalogNames, isSafety, safetyCat } from '../catalog.js';
 import { resizeImage, PHOTO_MAX, PHOTO_QUALITY } from '../images.js';
 import { norm } from '../util.js';
 
@@ -102,11 +102,29 @@ export function openSpotSheet({ model, spotId, onChange, onMove }) {
   }
 
   function itemRow(item) {
+    const safe = isSafety(item);
     return h(
       'li',
-      { class: `item-row${item.empty ? ' is-empty' : ''}`, dataset: { id: item.id } },
+      { class: `item-row${item.empty ? ' is-empty' : ''}${safe ? ' is-safety' : ''}`, dataset: { id: item.id } },
       h('span', { class: 'emoji', 'aria-hidden': 'true' }, emojiFor(item)),
       h('span', { class: 'name' }, item.name),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'safe-toggle',
+          'aria-pressed': String(safe),
+          'aria-label': t('spot.safetyLabel', { name: item.name }),
+          title: t('spot.safetyLabel', { name: item.name }),
+          onclick: async () => {
+            await model.updateItem(item, { cat: safetyCat(item, !safe) });
+            renderList();
+            onChange();
+            toast(t(safe ? 'spot.safetyOff' : 'spot.safetyOn', { name: item.name }));
+          },
+        },
+        '🛟',
+      ),
       h(
         'button',
         {

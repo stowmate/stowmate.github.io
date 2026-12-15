@@ -1,10 +1,11 @@
-// Druckansicht: je Ebene eine Seite mit nummeriertem Plan, dann eine Seite
-// mit der alphabetischen Liste „Sache → Platz Nr.“
+// Druckansicht: zuerst (falls vorhanden) die Sicherheitsausrüstung, dann je Ebene eine Seite
+// mit nummeriertem Plan, dann eine Seite mit der alphabetischen Liste „Sache → Platz Nr.“
 import { h, icon, imageUrl } from '../ui.js';
 import { t } from '../i18n/index.js';
 import { TripModel } from '../model.js';
 import { navigate, goBack } from '../router.js';
 import { compareText, formatDate, norm } from '../util.js';
+import { isSafety, safetyRank } from '../catalog.js';
 
 // Platz für den Plan auf einer A4-Seite (Hochformat, 12 mm Rand, Platz für Titel und Legende)
 const PAGE_W_MM = 186;
@@ -18,6 +19,10 @@ export async function printView({ id }) {
   }
   const boat = model.trip.name;
   const asOf = t('print.asOf', { date: formatDate(Date.now()) });
+  const safetyItems = model.items
+    .filter((i) => isSafety(i) && model.spot(i.spotId))
+    .sort((a, b) => safetyRank(a) - safetyRank(b) || compareText(a.name, b.name) || model.spot(a.spotId).no - model.spot(b.spotId).no);
+  const safetySpots = new Set(safetyItems.map((i) => i.spotId));
 
   const planPages = model.levels.map((level) => {
     const spots = model.spotsOn(level.id);
@@ -26,7 +31,7 @@ export async function printView({ id }) {
       'div',
       { class: 'print-plan', style: { aspectRatio: `${level.w} / ${level.h}` } },
       h('img', { src: imageUrl(level.image), alt: level.name }),
-      spots.map((s) => h('span', { class: 'pmark', style: { left: `${s.x * 100}%`, top: `${s.y * 100}%` } }, String(s.no))),
+      spots.map((s) => h('span', { class: `pmark${safetySpots.has(s.id) ? ' safety' : ''}`, style: { left: `${s.x * 100}%`, top: `${s.y * 100}%` } }, String(s.no))),
     );
     plan.style.setProperty('--pw', `${(level.w * k).toFixed(1)}mm`);
     plan.style.setProperty('--ph', `${(level.h * k).toFixed(1)}mm`);
@@ -38,9 +43,38 @@ export async function printView({ id }) {
       spots.length
         ? h('ol', { class: 'print-legend', 'aria-label': t('print.legend') }, spots.map((s) => h('li', null, h('b', null, `${s.no}`), ` ${s.name}`)))
         : null,
+      spots.some((s) => safetySpots.has(s.id)) ? h('p', { class: 'print-mark-hint' }, t('print.safetyMark')) : null,
       h('p', { class: 'print-foot' }, asOf),
     );
   });
+
+  const safetyPage = safetyItems.length
+    ? h(
+        'section',
+        { class: 'print-page print-safety-page' },
+        h('h1', null, `🛟 ${boat} – ${t('print.safety')}`),
+        h(
+          'table',
+          { class: 'print-safety' },
+          h('thead', null, h('tr', null, h('th', null, t('print.safetyItem')), h('th', null, t('print.safetyNo')), h('th', null, t('print.safetyWhere')))),
+          h(
+            'tbody',
+            null,
+            safetyItems.map((i) => {
+              const spot = model.spot(i.spotId);
+              return h(
+                'tr',
+                { class: i.empty ? 'is-empty' : null },
+                h('td', { class: 'ps-item' }, h('span', { class: 'ps-name' }, i.name), i.empty ? h('small', null, ` (${t('safety.missing')})`) : ''),
+                h('td', { class: 'ps-no' }, String(spot.no)),
+                h('td', null, spot.name, h('small', { class: 'ps-level' }, ` · ${model.level(spot.levelId)?.name ?? ''}`)),
+              );
+            }),
+          ),
+        ),
+        h('p', { class: 'print-foot' }, asOf),
+      )
+    : null;
 
   // Gleiche Sache an mehreren Plätzen → eine Zeile mit allen Nummern
   const byName = new Map();
@@ -93,7 +127,10 @@ export async function printView({ id }) {
     h(
       'div',
       { class: 'print-root' },
-      model.levels.length ? h('p', { class: 'muted small no-print' }, t('print.hint', { n: model.levels.length })) : h('p', null, t('print.noLevels')),
+      model.levels.length
+        ? h('p', { class: 'muted small no-print' }, safetyPage ? t('print.hintSafety', { n: model.levels.length + 1 }) : t('print.hint', { n: model.levels.length }))
+        : h('p', null, t('print.noLevels')),
+      safetyPage,
       planPages,
       listPage,
     ),

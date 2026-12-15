@@ -8,7 +8,7 @@ import { searchTrip } from '../search.js';
 import { levelAddButtons } from '../levelactions.js';
 import { navigate, goBack } from '../router.js';
 import { debounce } from '../util.js';
-import { emojiFor } from '../catalog.js';
+import { emojiFor, isSafety, safetyRank } from '../catalog.js';
 import { openExport } from '../transfer.js';
 import { openQrSend, openQrReceive } from '../qrtransfer.js';
 
@@ -34,6 +34,7 @@ export async function tripView({ id }) {
     showResults: false,
     picked: null,
     moving: null,
+    safety: false, // Sicherheitsausrüstung blinkt auf dem Plan
     labels: localStorage.getItem(LABELS) !== 'off',
   };
 
@@ -46,6 +47,11 @@ export async function tripView({ id }) {
     { class: 'topbar' },
     h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('trip.menu.home'), onclick: () => goBack('#/') }, icon('home')),
     h('div', { class: 'titles' }, titleEl, subEl),
+    h(
+      'button',
+      { type: 'button', class: 'icon-btn safety-btn', 'aria-label': t('safety.button'), title: t('safety.button'), onclick: openSafety },
+      h('span', { 'aria-hidden': 'true' }, '🛟'),
+    ),
     h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('trip.menu.title'), onclick: openMenu }, icon('menu')),
   );
   const tabs = h('div', { class: 'tabs', role: 'tablist' });
@@ -92,9 +98,11 @@ export async function tripView({ id }) {
   // ------------------------------------------------------------ Plan
 
   const plan = new PlanView({
-    spotLabel: (s) => t('plan.spotLabel', { no: s.no, name: s.name }),
+    spotLabel: (s) => `${t('plan.spotLabel', { no: s.no, name: s.name })}${safetySpotIds().has(s.id) ? ` (${t('safety.title')})` : ''}`,
+    spotClass: (s) => (safetySpotIds().has(s.id) ? 'safety' : ''),
     onTapEmpty: (x, y) => {
       if (!results.hidden) return hideResults(); // erst die Trefferliste schließen
+      if (state.safety && !state.query) return endSafety(); // erst das Blinken beenden
       if (state.moving) finishMove(x, y);
       else createSpot(x, y);
     },
@@ -113,6 +121,12 @@ export async function tripView({ id }) {
 
   const hint = h('div', { class: 'plan-hint', hidden: true }, t('plan.tapHint'));
   const moveBar = h('div', { class: 'move-bar', hidden: true });
+  const safetyBar = h(
+    'div',
+    { class: 'move-bar safety-bar', hidden: true },
+    h('span', null, t('safety.showing')),
+    h('button', { type: 'button', class: 'btn small', onclick: () => endSafety() }, t('safety.done')),
+  );
   const ctrl = (labelKey, ic, fn, extra = {}) =>
     h('button', { type: 'button', class: 'icon-btn ctrl', 'aria-label': t(labelKey), title: t(labelKey), onclick: fn, ...extra }, icon(ic));
   const labelsBtn = ctrl('plan.labels', 'tag', () => {
@@ -144,7 +158,7 @@ export async function tripView({ id }) {
       const saved = localStorage.getItem(levelKey(id));
       state.levelId = model.level(saved) ? saved : levels[0].id;
     }
-    if (!planWrap.contains(plan.el)) planWrap.replaceChildren(plan.el, hint, moveBar, controls);
+    if (!planWrap.contains(plan.el)) planWrap.replaceChildren(plan.el, hint, moveBar, safetyBar, controls);
     renderTabs();
     showLevel();
   }
@@ -227,6 +241,7 @@ export async function tripView({ id }) {
     updateHint();
     updateCart();
     if (state.query) runSearch({ auto: false });
+    else if (state.safety) applyHits(false);
   }
 
   // ------------------------------------------------------------ Stauplätze
@@ -254,6 +269,7 @@ export async function tripView({ id }) {
   }
 
   function startMove(spot) {
+    if (state.safety) endSafety();
     state.moving = spot;
     moveBar.replaceChildren(
       h('span', null, t('plan.moveHint', { no: spot.no })),
@@ -307,6 +323,11 @@ export async function tripView({ id }) {
   const runSearchSoon = debounce(() => runSearch(), 120);
 
   function applyHits(ensureVisible) {
+    if (!state.query && state.safety) {
+      const ids = safetySpotIds();
+      plan.setHits(ids, ids.has(state.picked) ? state.picked : null);
+      return;
+    }
     if (!state.query) return plan.setHits(null);
     const ids = new Set(state.results.map((r) => r.spot.id));
     const first = state.results.find((r) => r.spot.levelId === state.levelId);
@@ -400,6 +421,7 @@ export async function tripView({ id }) {
   }
 
   input.addEventListener('input', () => {
+    if (state.safety) endSafety({ quiet: true });
     state.showResults = true;
     state.picked = null;
     clearBtn.hidden = !input.value;
@@ -409,6 +431,79 @@ export async function tripView({ id }) {
     state.showResults = true;
     if (state.query) results.hidden = false;
   });
+
+  // ------------------------------------------------------------ Sicherheitsausrüstung
+
+  function safetyItems() {
+    return model.items
+      .filter((i) => isSafety(i) && model.spot(i.spotId))
+      .sort((a, b) => safetyRank(a) - safetyRank(b) || a.name.localeCompare(b.name, 'de') || model.spot(a.spotId).no - model.spot(b.spotId).no);
+  }
+
+  function safetySpotIds() {
+    return new Set(model.items.filter(isSafety).map((i) => i.spotId));
+  }
+
+  function openSafety() {
+    const items = safetyItems();
+    const row = (item) => {
+      const spot = model.spot(item.spotId);
+      const level = model.level(spot.levelId);
+      return h(
+        'button',
+        {
+          type: 'button',
+          class: `result safety-row${item.empty ? ' is-empty' : ''}`,
+          onclick: async () => {
+            await m.close();
+            showSafety(spot);
+          },
+        },
+        h('span', { class: 'dot' }, String(spot.no)),
+        h(
+          'span',
+          { class: 'r-text' },
+          h('span', { class: 'r-name' }, `${emojiFor(item)} ${item.name}`),
+          h('span', { class: 'r-sub' }, t('safety.at', { no: spot.no, spot: spot.name, level: level?.name ?? '' })),
+        ),
+        item.empty ? h('span', { class: 'tag-missing' }, t('safety.missing')) : null,
+      );
+    };
+    const m = openModal({
+      title: `🛟 ${t('safety.title')}`,
+      className: 'safety-panel',
+      content: items.length
+        ? [h('p', { class: 'muted' }, t('safety.hint')), h('div', { class: 'safety-list' }, items.map(row))]
+        : h(
+            'div',
+            { class: 'empty-state' },
+            h('div', { class: 'big-emoji', 'aria-hidden': 'true' }, '🛟'),
+            h('h2', null, t('safety.none')),
+            h('p', { class: 'muted' }, t('safety.noneHint')),
+          ),
+    });
+  }
+
+  function showSafety(spot) {
+    if (state.query) {
+      input.value = '';
+      runSearch();
+    }
+    hideResults();
+    state.safety = true;
+    state.picked = spot.id;
+    safetyBar.hidden = false;
+    if (spot.levelId !== state.levelId) selectLevel(spot.levelId);
+    applyHits(false);
+    requestAnimationFrame(() => plan.focusSpot(spot.id));
+  }
+
+  function endSafety({ quiet = false } = {}) {
+    state.safety = false;
+    state.picked = null;
+    safetyBar.hidden = true;
+    if (!quiet) applyHits(false);
+  }
 
   // ------------------------------------------------------------ Menü
 
