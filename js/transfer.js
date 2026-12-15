@@ -233,11 +233,12 @@ function asCopy(rec) {
  * Vorhandenes wird nie geändert oder gelöscht. Erkannt wird ein Eintrag an seiner ID;
  * zur Sicherheit auch an Name und Ort (ältere Importe haben neue IDs vergeben).
  */
-async function mergeInto(tripId, rec) {
+export async function mergeInto(tripId, rec, { addLevels = true } = {}) {
   const [levels, spots, items] = await Promise.all(['levels', 'spots', 'items'].map((s) => db.getAllByTrip(s, tripId)));
   const trip = await db.get('trips', tripId);
   const key = (...parts) => parts.join('\u0000');
   const added = { levels: [], spots: [], items: [] };
+  let skipped = 0;
 
   // Pläne: gleiche ID oder gleicher Name
   const levelIds = new Map(levels.map((l) => [l.id, l.id]));
@@ -249,6 +250,7 @@ async function mergeInto(tripId, rec) {
       levelIds.set(l.id, match);
       continue;
     }
+    if (!addLevels) continue; // ohne Bild (QR-Code) kann kein Plan entstehen
     const level = { ...l, tripId, order: ++order };
     levelIds.set(l.id, level.id);
     added.levels.push(level);
@@ -262,7 +264,10 @@ async function mergeInto(tripId, rec) {
   let nextNo = Math.max(trip?.nextNo || 1, ...spots.map((s) => s.no + 1));
   for (const s of rec.spots) {
     const levelId = levelIds.get(s.levelId);
-    if (!levelId) continue;
+    if (!levelId) {
+      skipped++;
+      continue;
+    }
     const match = spotIds.get(s.id) || spotByKey.get(key(levelId, s.no, norm(s.name)));
     if (match) {
       spotIds.set(s.id, match);
@@ -281,7 +286,10 @@ async function mergeInto(tripId, rec) {
   const itemKeys = new Set(items.map((i) => key(i.spotId, norm(i.name), i.createdAt)));
   for (const i of rec.items) {
     const spotId = spotIds.get(i.spotId);
-    if (!spotId) continue;
+    if (!spotId) {
+      skipped++;
+      continue;
+    }
     const k = key(spotId, norm(i.name), i.createdAt);
     if (itemIds.has(i.id) || itemKeys.has(k)) continue;
     itemIds.add(i.id);
@@ -294,7 +302,7 @@ async function mergeInto(tripId, rec) {
     const updated = { ...trip, nextNo, updatedAt: Date.now() };
     await db.write({ put: { trips: [updated], ...added } });
   }
-  return { levels: added.levels.length, spots: added.spots.length, items: added.items.length };
+  return { levels: added.levels.length, spots: added.spots.length, items: added.items.length, skipped };
 }
 
 /** Liest eine Datei ein; fragt vor dem Überschreiben. → ID des Törns oder null */

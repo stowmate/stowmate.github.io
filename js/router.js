@@ -32,6 +32,9 @@ export function goBack(fallback) {
   else navigate(fallback, { replace: true });
 }
 
+/** Aktuelle Seite neu aufbauen (z. B. nach dem Zusammenführen). */
+export const refresh = () => render();
+
 export function start() {
   window.addEventListener('hashchange', render);
   render();
