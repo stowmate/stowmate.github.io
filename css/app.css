@@ -475,7 +475,11 @@ h1, h2, h3 { line-height: 1.2; }
 .safety-list { display: grid; border-top: 1px solid var(--line); }
 .safety-row { width: 100%; background: var(--bg); border: 0; border-bottom: 1px solid var(--line); text-align: left; font: inherit; color: inherit; }
 .safety-row .r-name, .safety-row .r-sub { display: block; }
+.safety-row .r-sub { white-space: normal; }
 .safety-row .dot { background: #fff; border-color: var(--danger); color: var(--danger); }
+.safety-row .dots { flex: none; display: flex; }
+.safety-row .dots .dot + .dot { margin-left: -12px; }
+.safety-row .dot.more { font-size: 13px; }
 .tag-missing { flex: none; padding: 4px 10px; border-radius: 999px; background: var(--danger); color: #fff; font-weight: 800; font-size: 14px; text-transform: uppercase; }
 .safety-bar { border-color: var(--danger); }
 .marker.safety .marker-dot { border-color: var(--danger); border-width: 4px; box-shadow: 0 0 0 2.5px #fff, 0 0 0 5px var(--danger), 0 3px 8px rgba(0, 0, 0, .45); }
