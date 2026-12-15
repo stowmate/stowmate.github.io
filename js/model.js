@@ -5,6 +5,8 @@
 // level { id, tripId, name, order, image: {type, data}, w, h }
 // spot  { id, tripId, levelId, no, name, x, y (0..1 relativ zum Bild), photo|null, createdAt }
 // item  { id, tripId, spotId, name, cat|null, empty, createdAt }
+// Plan, Stauplatz und Sache haben zusätzlich updatedAt (zuletzt geändert), und trip.deleted
+// merkt sich Gelöschtes – beides braucht das Zusammenführen mehrerer Handys.
 import * as db from './db.js';
 import { uid } from './util.js';
 
@@ -30,6 +32,7 @@ export async function createTrip(name) {
 export const deleteTrip = (id) => db.deleteTrip(id);
 
 const byOrder = (a, b) => a.order - b.order;
+const MAX_DELETED = 300;
 
 export class TripModel {
   static async load(id) {
@@ -77,6 +80,13 @@ export class TripModel {
     return this.spots.reduce((m, s) => Math.max(m, s.no + 1), this.trip.nextNo || 1);
   }
 
+  /** Löschung merken (k: 'l' Plan, 's' Platz, 'i' Sache), damit andere Handys sie übernehmen können. */
+  noteDeleted(k, rec) {
+    const list = (this.trip.deleted || []).filter((d) => d.id !== rec.id);
+    list.push({ k, id: rec.id, n: rec.name, c: rec.createdAt || 0, at: Date.now() });
+    this.trip.deleted = list.slice(-MAX_DELETED);
+  }
+
   async commit(put = {}, del = {}) {
     this.trip.updatedAt = Date.now();
     await db.write({ put: { ...put, trips: [this.trip] }, del });
@@ -91,14 +101,14 @@ export class TripModel {
 
   async addLevel({ name, image, w, h }) {
     const order = this.levels.reduce((m, l) => Math.max(m, l.order), -1) + 1;
-    const level = { id: uid(), tripId: this.id, name, order, image, w, h };
+    const level = { id: uid(), tripId: this.id, name, order, image, w, h, updatedAt: Date.now() };
     this.levels.push(level);
     await this.commit({ levels: [level] });
     return level;
   }
 
   async updateLevel(level, patch) {
-    Object.assign(level, patch);
+    Object.assign(level, patch, { updatedAt: Date.now() });
     await this.commit({ levels: [level] });
   }
 
@@ -115,6 +125,7 @@ export class TripModel {
   async deleteLevel(level) {
     const spotIds = new Set(this.spots.filter((s) => s.levelId === level.id).map((s) => s.id));
     const itemIds = this.items.filter((i) => spotIds.has(i.spotId)).map((i) => i.id);
+    this.noteDeleted('l', level);
     this.levels = this.levels.filter((l) => l !== level);
     this.spots = this.spots.filter((s) => !spotIds.has(s.id));
     this.items = this.items.filter((i) => !spotIds.has(i.spotId));
@@ -125,7 +136,8 @@ export class TripModel {
 
   async addSpot(levelId, x, y, name) {
     const no = this.nextNo();
-    const spot = { id: uid(), tripId: this.id, levelId, no, name, x, y, photo: null, createdAt: Date.now() };
+    const now = Date.now();
+    const spot = { id: uid(), tripId: this.id, levelId, no, name, x, y, photo: null, createdAt: now, updatedAt: now };
     this.trip.nextNo = no + 1;
     this.spots.push(spot);
     await this.commit({ spots: [spot] });
@@ -133,12 +145,13 @@ export class TripModel {
   }
 
   async updateSpot(spot, patch) {
-    Object.assign(spot, patch);
+    Object.assign(spot, patch, { updatedAt: Date.now() });
     await this.commit({ spots: [spot] });
   }
 
   async deleteSpot(spot) {
     const itemIds = this.items.filter((i) => i.spotId === spot.id).map((i) => i.id);
+    this.noteDeleted('s', spot);
     this.spots = this.spots.filter((s) => s !== spot);
     this.items = this.items.filter((i) => i.spotId !== spot.id);
     // Wurde die höchste Nummer gelöscht (z. B. aus Versehen gesetzt), wird sie wieder frei.
@@ -149,18 +162,20 @@ export class TripModel {
   // ---- Sachen
 
   async addItem(spotId, name, cat = null) {
-    const item = { id: uid(), tripId: this.id, spotId, name, cat, empty: false, createdAt: Date.now() };
+    const now = Date.now();
+    const item = { id: uid(), tripId: this.id, spotId, name, cat, empty: false, createdAt: now, updatedAt: now };
     this.items.push(item);
     await this.commit({ items: [item] });
     return item;
   }
 
   async updateItem(item, patch) {
-    Object.assign(item, patch);
+    Object.assign(item, patch, { updatedAt: Date.now() });
     await this.commit({ items: [item] });
   }
 
   async deleteItem(item) {
+    this.noteDeleted('i', item);
     this.items = this.items.filter((i) => i !== item);
     await this.commit({}, { items: [item.id] });
   }
@@ -168,6 +183,7 @@ export class TripModel {
   async restoreItem(item) {
     if (!this.spot(item.spotId)) return;
     if (!this.items.includes(item)) this.items.push(item);
+    this.trip.deleted = (this.trip.deleted || []).filter((d) => d.id !== item.id);
     await this.commit({ items: [item] });
   }
 }
