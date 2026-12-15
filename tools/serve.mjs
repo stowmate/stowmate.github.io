@@ -1,8 +1,10 @@
 // Kleiner Entwicklungs-Server ohne Abhängigkeiten – nur für lokale Tests.
-// Die App wird absichtlich in einem Unterverzeichnis ausgeliefert
-// (http://localhost:8080/stowmate/), damit relative Pfade mitgetestet werden.
+// Standard: App im Wurzelverzeichnis (http://localhost:8080/), wie live auf
+// https://stowmate.github.io/. Mit BASE=/stowmate liegt sie im Unterverzeichnis,
+// damit sich die relativen Pfade mittesten lassen.
 //
-//   node tools/serve.mjs          (Port 8080)
+//   node tools/serve.mjs                  (Port 8080, Wurzel)
+//   BASE=/stowmate node tools/serve.mjs   (Unterverzeichnis)
 //   PORT=9000 node tools/serve.mjs
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -11,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PORT = Number(process.env.PORT) || 8080;
-const BASE = '/stowmate';
+const BASE = (process.env.BASE || '').replace(/\/+$/, '');
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -37,7 +39,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(400);
     return res.end('Bad request');
   }
-  if (p === '/' || p === BASE) {
+  if (BASE && (p === '/' || p === BASE)) {
     res.writeHead(302, { Location: BASE + '/' });
     return res.end();
   }
